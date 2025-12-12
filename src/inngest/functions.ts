@@ -102,7 +102,7 @@ export const codeAgentFunction = inngest.createFunction(
         model: "deepseek-coder", // Using DeepSeek Coder - specialized for code generation
         apiKey: process.env.DEEPSEEK_API_KEY,
         defaultParameters: {
-          temperature: 0.1,
+          temperature: 0.0, // Zero temperature for maximum consistency and minimal JSON errors
         },
       }),
       tools: [
@@ -262,7 +262,7 @@ export const codeAgentFunction = inngest.createFunction(
     console.log("🤖 Running code agent network...");
     let result: NetworkRun<AgentState> | undefined;
     let retryCount = 0;
-    const maxRetries = 2;
+    const maxRetries = 4; // Increased retries for JSON parsing issues
     
     while (retryCount <= maxRetries) {
       try {
@@ -277,12 +277,20 @@ export const codeAgentFunction = inngest.createFunction(
         console.error(`❌ Network run failed (attempt ${retryCount + 1}/${maxRetries + 1}):`, errorMessage);
         
         // Check if it's a JSON parsing error
-        if (errorMessage.includes("Failed to parse JSON") || errorMessage.includes("Unterminated string")) {
+        if (errorMessage.includes("Failed to parse JSON") || 
+            errorMessage.includes("Unterminated string") ||
+            errorMessage.includes("backticks") ||
+            errorMessage.includes("JSON") ||
+            errorMessage.includes("Expected") ||
+            errorMessage.includes("position") ||
+            errorMessage.includes("parse")) {
           if (retryCount < maxRetries) {
-            console.log("🔄 Retrying due to JSON parsing error...");
+            console.log(`🔄 Retrying due to JSON parsing error (attempt ${retryCount + 1}/${maxRetries + 1})...`);
             retryCount++;
-            // Wait a bit before retry
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            // Wait progressively longer before retry (exponential backoff)
+            const waitTime = Math.min(1000 * Math.pow(2, retryCount - 1), 5000);
+            console.log(`⏳ Waiting ${waitTime}ms before retry...`);
+            await new Promise(resolve => setTimeout(resolve, waitTime));
             continue;
           } else {
             // Max retries reached, save error
