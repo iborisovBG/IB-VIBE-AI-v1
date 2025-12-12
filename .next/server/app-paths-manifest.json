@@ -4,8 +4,8 @@
   "/api/trpc/[trpc]/route": "app/api/trpc/[trpc]/route.js",
   "/api/inngest/route": "app/api/inngest/route.js",
   "/projects/[projectId]/page": "app/projects/[projectId]/page.js",
-  "/(home)/sign-in/[[...sign-in]]/page": "app/(home)/sign-in/[[...sign-in]]/page.js",
   "/(home)/pricing/page": "app/(home)/pricing/page.js",
   "/(home)/page": "app/(home)/page.js",
+  "/(home)/sign-in/[[...sign-in]]/page": "app/(home)/sign-in/[[...sign-in]]/page.js",
   "/(home)/sign-up/[[...sign-up]]/page": "app/(home)/sign-up/[[...sign-up]]/page.js"
 }

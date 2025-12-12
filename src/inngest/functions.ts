@@ -96,7 +96,7 @@ export const codeAgentFunction = inngest.createFunction(
       description: "An expert coding agent",
       system: PROMPT,
       model: deepseek({ 
-        model: "deepseek-chat",
+        model: "deepseek-coder", // Using DeepSeek Coder - specialized for code generation
         apiKey: process.env.DEEPSEEK_API_KEY,
         defaultParameters: {
           temperature: 0.1,
