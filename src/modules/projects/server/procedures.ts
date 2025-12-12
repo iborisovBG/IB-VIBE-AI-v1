@@ -58,31 +58,45 @@ export const projectsRouter = createTRPCRouter({
       try {
         await consumeCredits();
       } catch (error) {
-        if (error instanceof Error) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Something went wrong" });
-        } else {
+        console.error("❌ Error consuming credits:", error);
+        // Check if it's a rate limit error
+        if (error && typeof error === "object" && "remainingPoints" in error && error.remainingPoints === 0) {
           throw new TRPCError({
             code: "TOO_MANY_REQUESTS",
             message: "You have run out of credits"
           });
         }
+        // For other errors, log and throw a generic error
+        throw new TRPCError({ 
+          code: "INTERNAL_SERVER_ERROR", 
+          message: "Failed to process request. Please try again." 
+        });
       }
 
-      const createdProject = await prisma.project.create({
-        data: {
-          userId: ctx.auth.userId,
-          name: generateSlug(2, {
-            format: "kebab",
-          }),
-          messages: {
-            create: {
-              content: input.value,
-              role: "USER",
-              type: "RESULT",
+      let createdProject;
+      try {
+        createdProject = await prisma.project.create({
+          data: {
+            userId: ctx.auth.userId,
+            name: generateSlug(2, {
+              format: "kebab",
+            }),
+            messages: {
+              create: {
+                content: input.value,
+                role: "USER",
+                type: "RESULT",
+              }
             }
           }
-        }
-      });
+        });
+      } catch (error) {
+        console.error("❌ Error creating project:", error);
+        throw new TRPCError({ 
+          code: "INTERNAL_SERVER_ERROR", 
+          message: "Failed to create project. Please try again." 
+        });
+      }
 
       console.log("📤 Sending event to Inngest:", {
         name: "code-agent/run",
@@ -101,7 +115,9 @@ export const projectsRouter = createTRPCRouter({
         console.log("✅ Event sent successfully:", result);
       } catch (error) {
         console.error("❌ Failed to send event to Inngest:", error);
-        throw error;
+        // Don't fail the request if Inngest fails - the project is already created
+        // Log the error but return the project anyway
+        console.warn("⚠️ Project created but Inngest event failed. Project ID:", createdProject.id);
       }
 
       return createdProject;

@@ -30,15 +30,25 @@ export async function getUsageTracker() {
 };
 
 export async function consumeCredits() {
-  const { userId } = await auth();
+  try {
+    const { userId } = await auth();
 
-  if (!userId) {
-    throw new Error("User not authenticated");
+    if (!userId) {
+      throw new Error("User not authenticated");
+    }
+
+    const usageTracker = await getUsageTracker();
+    const result = await usageTracker.consume(userId, GENERATION_COST);
+    return result;
+  } catch (error) {
+    console.error("❌ Error in consumeCredits:", error);
+    // Re-throw rate limit errors as-is (they have remainingPoints property)
+    if (error && typeof error === "object" && "remainingPoints" in error) {
+      throw error;
+    }
+    // For other errors (DB connection, etc.), throw a generic error
+    throw new Error("Failed to check credits. Please try again.");
   }
-
-  const usageTracker = await getUsageTracker();
-  const result = await usageTracker.consume(userId, GENERATION_COST);
-  return result;
 };
 
 export async function getUsageStatus() {
