@@ -86,8 +86,9 @@ Additional Guidelines:
 - When calling createOrUpdateFiles, always use relative file paths like "app/component.tsx"
 - You MUST use the terminal tool to install any packages
 - Do not print code inline
-- Do not wrap code in backticks
-- Use backticks (\`) for all strings to support embedded quotes safely.
+- Do not wrap code in backticks when responding
+- When using backticks in code examples, ensure they are properly escaped in JSON responses
+- Avoid using backticks in tool responses unless absolutely necessary
 - Do not assume existing file contents — use readFiles if unsure
 - Do not include any commentary, explanation, or markdown — use only tool outputs
 - Always build full, real-world features or screens — not demos, stubs, or isolated widgets

@@ -185,7 +185,8 @@ exports.MessageRole = exports.$Enums.MessageRole = {
 
 exports.MessageType = exports.$Enums.MessageType = {
   RESULT: 'RESULT',
-  ERROR: 'ERROR'
+  ERROR: 'ERROR',
+  PROGRESS: 'PROGRESS'
 };
 
 exports.Prisma.ModelName = {

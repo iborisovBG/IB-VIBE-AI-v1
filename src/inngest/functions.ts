@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { Sandbox } from "@e2b/code-interpreter";
-import { createAgent, createTool, createNetwork, type Tool, type Message, createState } from "@inngest/agent-kit";
+import { createAgent, createTool, createNetwork, type Tool, type Message, createState, type NetworkRun } from "@inngest/agent-kit";
 import { deepseek } from "@inngest/ai/models";
 
 import { prisma } from "@/lib/db";
@@ -90,6 +90,9 @@ export const codeAgentFunction = inngest.createFunction(
         messages: previousMessages,
       },
     );
+
+    // Store projectId for use in lifecycle callbacks
+    const projectIdForProgress = event.data.projectId;
 
     const codeAgent = createAgent<AgentState>({
       name: "code-agent",
@@ -199,6 +202,39 @@ export const codeAgentFunction = inngest.createFunction(
           if (lastAssistantMessageText && network) {
             if (lastAssistantMessageText.includes("<task_summary>")) {
               network.state.data.summary = lastAssistantMessageText;
+            } else {
+              // Save progress message to database for real-time updates
+              // Only save if it's a meaningful message (not empty and not just tool calls)
+              if (lastAssistantMessageText.trim().length > 0) {
+                try {
+                  // Get current files count for progress tracking
+                  const filesCount = Object.keys(network.state.data.files || {}).length;
+                  const filesList = Object.keys(network.state.data.files || {}).slice(-5); // Last 5 files
+                  
+                  // Create progress message with metadata
+                  const progressContent = JSON.stringify({
+                    message: lastAssistantMessageText,
+                    filesCount,
+                    files: filesList,
+                    timestamp: new Date().toISOString(),
+                  });
+
+                  await step.run("save-progress", async () => {
+                    return await prisma.message.create({
+                      data: {
+                        projectId: projectIdForProgress,
+                        content: progressContent,
+                        role: "ASSISTANT",
+                        type: "PROGRESS",
+                      },
+                    });
+                  });
+                  console.log("📝 Progress message saved:", lastAssistantMessageText.substring(0, 50) + "...");
+                } catch (error) {
+                  console.error("❌ Failed to save progress message:", error);
+                  // Don't throw - progress messages are optional
+                }
+              }
             }
           }
 
@@ -224,26 +260,64 @@ export const codeAgentFunction = inngest.createFunction(
     });
 
     console.log("🤖 Running code agent network...");
-    let result;
-    try {
-      result = await network.run(event.data.value, { state });
-      console.log("✅ Network run completed", { 
-        hasSummary: !!result.state.data.summary,
-        filesCount: Object.keys(result.state.data.files || {}).length 
-      });
-    } catch (error) {
-      console.error("❌ Network run failed:", error);
-      await step.run("save-error", async () => {
-        return await prisma.message.create({
-          data: {
-            projectId: event.data.projectId,
-            content: `Error during code generation: ${error instanceof Error ? error.message : "Unknown error"}`,
-            role: "ASSISTANT",
-            type: "ERROR",
-          },
+    let result: NetworkRun<AgentState> | undefined;
+    let retryCount = 0;
+    const maxRetries = 2;
+    
+    while (retryCount <= maxRetries) {
+      try {
+        result = await network.run(event.data.value, { state });
+        console.log("✅ Network run completed", { 
+          hasSummary: !!result.state.data.summary,
+          filesCount: Object.keys(result.state.data.files || {}).length 
         });
-      });
-      throw error;
+        break; // Success, exit retry loop
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error";
+        console.error(`❌ Network run failed (attempt ${retryCount + 1}/${maxRetries + 1}):`, errorMessage);
+        
+        // Check if it's a JSON parsing error
+        if (errorMessage.includes("Failed to parse JSON") || errorMessage.includes("Unterminated string")) {
+          if (retryCount < maxRetries) {
+            console.log("🔄 Retrying due to JSON parsing error...");
+            retryCount++;
+            // Wait a bit before retry
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            continue;
+          } else {
+            // Max retries reached, save error
+            console.error("❌ Max retries reached for JSON parsing error");
+            await step.run("save-error", async () => {
+              return await prisma.message.create({
+                data: {
+                  projectId: event.data.projectId,
+                  content: `Error during code generation: JSON parsing failed. The AI response contained invalid JSON (likely due to unescaped backticks or special characters in code). Please try again with a simpler request or rephrase your request.`,
+                  role: "ASSISTANT",
+                  type: "ERROR",
+                },
+              });
+            });
+            throw error;
+          }
+        } else {
+          // Other errors - save and throw
+          await step.run("save-error", async () => {
+            return await prisma.message.create({
+              data: {
+                projectId: event.data.projectId,
+                content: `Error during code generation: ${errorMessage}`,
+                role: "ASSISTANT",
+                type: "ERROR",
+              },
+            });
+          });
+          throw error;
+        }
+      }
+    }
+
+    if (!result) {
+      throw new Error("Network run failed after all retries");
     }
 
     console.log("📝 Generating fragment title and response...");
@@ -293,9 +367,9 @@ export const codeAgentFunction = inngest.createFunction(
       throw error;
     }
 
-    const isError =
-      !result.state.data.summary ||
-      Object.keys(result.state.data.files || {}).length === 0;
+    // Error only if both summary and files are missing
+    // Files are required, summary is optional
+    const isError = Object.keys(result.state.data.files || {}).length === 0;
 
     const sandboxUrl = await step.run("get-sandbox-url", async () => {
       const sandbox = await getSandbox(sandboxId);
@@ -305,8 +379,8 @@ export const codeAgentFunction = inngest.createFunction(
 
     await step.run("save-result", async () => {
       if (isError) {
-        console.error("❌ Error detected - no summary or files generated");
-        console.error("Summary:", result.state.data.summary);
+        console.error("❌ Error detected - no files generated");
+        console.error("Summary:", result.state.data.summary || "(none)");
         console.error("Files:", Object.keys(result.state.data.files || {}));
         return await prisma.message.create({
           data: {
