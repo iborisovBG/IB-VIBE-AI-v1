@@ -1,0 +1,11 @@
+{
+  "/_not-found/page": "/_not-found",
+  "/favicon.ico/route": "/favicon.ico",
+  "/api/trpc/[trpc]/route": "/api/trpc/[trpc]",
+  "/api/inngest/route": "/api/inngest",
+  "/projects/[projectId]/page": "/projects/[projectId]",
+  "/(home)/sign-in/[[...sign-in]]/page": "/sign-in/[[...sign-in]]",
+  "/(home)/pricing/page": "/pricing",
+  "/(home)/page": "/",
+  "/(home)/sign-up/[[...sign-up]]/page": "/sign-up/[[...sign-up]]"
+}
